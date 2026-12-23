@@ -1,0 +1,1053 @@
+--[[
+    CAMHUB Mobile v4 - Remote Silent Aim Edition
+    Base: warz up.txt (HiddenHub UI)
+    Game: Valen (PlaceId 103885868929281)
+    Remotes: Fire=cwjk0qywcdv5, Hit=d4yhwn31oojx
+]]
+
+local env = (getgenv and getgenv()) or _G
+if env.__CAMHUB then pcall(env.__CAMHUB) end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local TextService = game:GetService("TextService")
+local Stats = game:GetService("Stats")
+local LocalizationService = game:GetService("LocalizationService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = workspace
+
+local LP = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+local HUB_NAME = "CAMHUB"
+local DISCORD_TAG = ".gg/hiddenrbx"
+local DISCORD_LINK = "https://discord.gg/hiddenrbx"
+local W, H = 700, 450
+
+-- Remote names (from capture)
+local FIRE_REMOTE = "cwjk0qywcdv5"
+local HIT_REMOTE  = "d4yhwn31oojx"
+local MAX_SHOT_AGE = 3.0
+
+local S = {
+    -- Aimbot FOV
+    Aimbot = false, AimbotMode = "Smooth", Priority = "FOV",
+    Sticky = true, Prediction = true, PredFactor = 0.13,
+    AimbotFOV = 120, AimbotSmooth = 45, MinAimDist = 12,
+    SafeZoneGuard = true,
+    -- Silent Aim (remote)
+    SilentAim = true, SilentHeadOnly = true,
+    ShowSilentFOV = true, ShowSilentDot = true,
+    SilentChance = 100,
+    TeamCheck = true, WallCheck = true,
+    AimNPC = false, ShowFOV = true, Part = "Head",
+    -- NEW remote options
+    RewriteHit = true, RewriteAimPos = true, ForceHitFlag = false,
+    -- ESP
+    ESP = false, Boxes = true, Chams = true, Names = true, Health = true, Distance = true,
+    ShowTeam = false, MaxDist = 1500, Tracers = true, TracerFrom = "Bottom",
+    NPC = false, NPCDist = 500, Boss = false, BossHP = 2000,
+    -- Other
+    Run = false, RunMode = "WalkSpeed", RunSpeed = 32,
+    FastPickup = false, Pickup1Sec = false, AutoPickup = false, PickRange = 12,
+    FpsBoost = false, FpsCap = 120, QuickHide = false,
+}
+
+local C = {
+    Main = Color3.fromRGB(17,17,20), Side = Color3.fromRGB(12,12,14), Card = Color3.fromRGB(9,9,11),
+    Surface = Color3.fromRGB(22,22,27), Hover = Color3.fromRGB(32,32,39), Off = Color3.fromRGB(48,48,56),
+    Stroke = Color3.fromRGB(46,46,52), Text = Color3.fromRGB(242,242,246), Sub = Color3.fromRGB(150,150,160),
+    Icon = Color3.fromRGB(150,150,158), IconOn = Color3.fromRGB(255,255,255),
+    Green = Color3.fromRGB(28,160,100), Red = Color3.fromRGB(185,42,48), Yellow = Color3.fromRGB(200,145,25),
+    Blue = Color3.fromRGB(70,85,240), Purple = Color3.fromRGB(125,60,210),
+    Moon1 = Color3.fromRGB(240,244,255), Moon2 = Color3.fromRGB(140,175,255),
+}
+local ENEMY, ALLY = Color3.fromRGB(255,95,125), Color3.fromRGB(82,211,150)
+local ZOMBIE, BOSS = Color3.fromRGB(255,150,60), Color3.fromRGB(255,205,60)
+
+local conns = {}
+local function bind(sig, fn) local c = sig:Connect(fn); conns[#conns+1] = c; return c end
+local function new(class, props)
+    local o = Instance.new(class); local p = props.Parent; props.Parent = nil
+    for k, v in pairs(props) do o[k] = v end; o.Parent = p; return o
+end
+local function tween(o, t, p, st, dr)
+    local tw = TweenService:Create(o, TweenInfo.new(t, st or Enum.EasingStyle.Quint, dr or Enum.EasingDirection.Out), p); tw:Play(); return tw
+end
+local function corner(p, r) return new("UICorner", { Parent = p, CornerRadius = r == "full" and UDim.new(1,0) or UDim.new(0,r) }) end
+local function stroke(p, col, th, tr) return new("UIStroke", { Parent = p, Color = col, Thickness = th or 1, Transparency = tr or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) end
+local function ns(...) local a = {...}; local k = {}; for i = 1, #a, 2 do table.insert(k, NumberSequenceKeypoint.new(a[i], a[i+1])) end return NumberSequence.new(k) end
+local function label(parent, txt, size, color, font, pos, sz, extra)
+    local l = new("TextLabel", { Parent = parent, BackgroundTransparency = 1, Text = txt, TextSize = size, TextColor3 = color, Font = font or Enum.Font.Gotham, Position = pos, Size = sz, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd })
+    if extra then for k, v in pairs(extra) do l[k] = v end end
+    return l
+end
+local function shape(parent, list, x, y, w, h, rot, r, color)
+    local f = new("Frame", { Parent = parent, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(x/20, y/20), Size = UDim2.fromScale(w/20, h/20), Rotation = rot or 0, BackgroundColor3 = color, BorderSizePixel = 0 })
+    if r then corner(f, r) end; table.insert(list, f); return f
+end
+local function ring(parent, list, x, y, s, th, color, r)
+    local f = new("Frame", { Parent = parent, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(x/20, y/20), Size = UDim2.fromScale(s/20, s/20), BackgroundTransparency = 1 })
+    corner(f, r or "full"); table.insert(list, stroke(f, color, th)); return f
+end
+
+local Icons = {}
+Icons.home = function(p,l,c) shape(p,l,10,9,11,11,45,2,c); shape(p,l,10,13.5,12,9,0,2,c) end
+Icons.code = function(p,l,c) shape(p,l,6.2,7.6,7,2.4,-45,"full",c); shape(p,l,6.2,12.4,7,2.4,45,"full",c); shape(p,l,13.8,7.6,7,2.4,45,"full",c); shape(p,l,13.8,12.4,7,2.4,-45,"full",c) end
+Icons.pin = function(p,l,c) shape(p,l,10,8,13,13,0,"full",c); shape(p,l,10,12.4,8,8,45,2,c) end
+Icons.user = function(p,l,c) shape(p,l,10,5.5,8,8,0,"full",c); shape(p,l,10,15.5,15,8,0,4,c) end
+Icons.star = function(p,l,c) shape(p,l,10,10.6,8,8,0,"full",c); for i=0,4 do local d=-90+i*72; local a=math.rad(d); shape(p,l,10+math.cos(a)*5.6,10.6+math.sin(a)*5.6,5.6,5.6,d+45,1,c) end end
+Icons.gear = function(p,l,c) ring(p,l,7,7,8,2.4,c); for i=0,7 do local a=math.rad(i*45); shape(p,l,7+math.cos(a)*6.4,7+math.sin(a)*6.4,3,3,i*45,1,c) end; ring(p,l,15,15,5,2,c); for i=0,5 do local d=i*60+30; local a=math.rad(d); shape(p,l,15+math.cos(a)*4.6,15+math.sin(a)*4.6,2.2,2.2,d,nil,c) end end
+Icons.close = function(p,l,c) shape(p,l,10,10,15,2.2,45,"full",c); shape(p,l,10,10,15,2.2,-45,"full",c) end
+Icons.restore = function(p,l,c) ring(p,l,8.5,11.5,9,1.6,c,2); ring(p,l,11.5,8.5,9,1.6,c,2) end
+
+local function paint(list, color, t) for _, o in ipairs(list) do if o:IsA("UIStroke") then tween(o, t or 0.25, { Color = color }) else tween(o, t or 0.25, { BackgroundColor3 = color }) end end end
+local function iconBox(parent, name, color, size)
+    local box = new("Frame", { Parent = parent, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromOffset(size or 20, size or 20), BackgroundTransparency = 1 })
+    local list = {}; Icons[name](box, list, color); return box, list
+end
+local function moon(parent, size, maskColor)
+    local h = new("Frame", { Parent = parent, BackgroundTransparency = 1, Size = UDim2.fromOffset(size, size) })
+    local m = new("Frame", { Parent = h, Size = UDim2.fromScale(1,1), BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0 }); corner(m, "full")
+    new("UIGradient", { Parent = m, Color = ColorSequence.new(C.Moon1, C.Moon2), Rotation = 45 })
+    local k = new("Frame", { Parent = h, Size = UDim2.fromScale(0.8,0.8), Position = UDim2.fromScale(0.32,-0.06), BackgroundColor3 = maskColor, BorderSizePixel = 0 }); corner(k, "full")
+    return h
+end
+local function pressable(btn)
+    local s = new("UIScale", { Parent = btn })
+    bind(btn.MouseButton1Down, function() tween(s, 0.12, { Scale = 0.95 }) end)
+    bind(btn.MouseButton1Up, function() tween(s, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
+    bind(btn.MouseLeave, function() tween(s, 0.3, { Scale = 1 }) end)
+end
+local function hoverBg(btn, n, h) bind(btn.MouseEnter, function() tween(btn, 0.2, { BackgroundTransparency = h }) end); bind(btn.MouseLeave, function() tween(btn, 0.2, { BackgroundTransparency = n }) end) end
+
+local gui = new("ScreenGui", { Name = "CAMHUB_MobileUI", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 9999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+local placed = pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+if not placed or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+local espFolder = new("Folder", { Name = "CAMHUB_ESP", Parent = gui.Parent })
+
+print("[CAMHUB v4] GUI parent:", gui.Parent and gui.Parent:GetFullName() or "nil")
+
+------------------------------------------------------------------ Game helpers
+local function getChar(p) local ch = p.Character; local hum = ch and ch:FindFirstChildOfClass("Humanoid"); if hum and hum.Health > 0 then return ch, hum end end
+local function sameTeam(p) return LP.Team ~= nil and p.Team == LP.Team end
+local function isEnemy(p) if p == LP then return false end; if not S.TeamCheck then return true end; return not sameTeam(p) end
+local function isInSafeZone(ch)
+    if not S.SafeZoneGuard then return false end
+    if ch:GetAttribute("SafeZone") or ch:GetAttribute("InSafeZone") or ch:GetAttribute("TradeZone") then return true end
+    if LP.Character and (LP.Character:GetAttribute("SafeZone") or LP.Character:GetAttribute("InSafeZone")) then return true end
+    return ch:FindFirstChildOfClass("ForceField") ~= nil
+end
+local function getHeadPart(ch)
+    local head = ch:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then return head end
+    return ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart or ch:FindFirstChildWhichIsA("BasePart")
+end
+local function getPart(ch)
+    local n = S.Part
+    local p = (n == "Head" or n == "Neck") and ch:FindFirstChild("Head") or (ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso"))
+    return p or ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart or ch:FindFirstChildWhichIsA("BasePart")
+end
+local function baseAimPos(part) if S.Part == "Neck" and part.Name == "Head" then return part.Position - Vector3.new(0, part.Size.Y * 0.55, 0) end return part.Position end
+local function predictedPos(part, forceHead)
+    local pos = forceHead and part.Position or baseAimPos(part)
+    if not S.Prediction then return pos end
+    local vel = part.AssemblyLinearVelocity; if not vel then return pos end
+    local camPos = Workspace.CurrentCamera and Workspace.CurrentCamera.CFrame.Position or pos
+    local lead = math.clamp((pos - camPos).Magnitude / 350, 0, 0.35) * (S.PredFactor * 10)
+    return pos + vel * lead
+end
+
+local rayParams = RaycastParams.new(); rayParams.FilterType = Enum.RaycastFilterType.Exclude; rayParams.RespectCanCollide = false
+local function visible(part, ch, forceHead)
+    if not S.WallCheck then return true end
+    local cam = Workspace.CurrentCamera; local ignore = { cam }
+    if LP.Character then ignore[#ignore+1] = LP.Character end
+    local origin, goal = cam.CFrame.Position, forceHead and part.Position or baseAimPos(part)
+    for _ = 1, 8 do
+        rayParams.FilterDescendantsInstances = ignore
+        local res = Workspace:Raycast(origin, goal - origin, rayParams)
+        if not res then return true end
+        if res.Instance:IsDescendantOf(ch) then return true end
+        if res.Instance ~= Workspace.Terrain and res.Instance.Transparency >= 0.9 then ignore[#ignore+1] = res.Instance
+        else return false end
+    end
+    return false
+end
+local function aimCenter() local cam = Workspace.CurrentCamera; return cam.ViewportSize / 2 end
+
+local prompts = setmetatable({}, { __mode = "k" })
+local lastFire = setmetatable({}, { __mode = "k" })
+local LOOT_WORDS = { "pick", "take", "loot", "collect", "search", "grab", "open", "เก็บ" }
+local function trackPrompt(pp) if prompts[pp] == nil then prompts[pp] = pp.HoldDuration end end
+
+local npcs = {}
+local function addNPC(hum)
+    local model = hum.Parent
+    if not model or not model:IsA("Model") or npcs[model] then return end
+    if model == LP.Character or Players:GetPlayerFromCharacter(model) then return end
+    npcs[model] = { hum = hum }
+end
+
+task.spawn(function()
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("Humanoid") then addNPC(d) elseif d:IsA("ProximityPrompt") then trackPrompt(d) end
+    end
+end)
+bind(Workspace.DescendantAdded, function(d)
+    if d:IsA("Humanoid") then task.defer(addNPC, d) elseif d:IsA("ProximityPrompt") then trackPrompt(d) end
+end)
+
+------------------------------------------------------------------ FPS Boost
+local fpsSaved = { lighting = nil, lightingObjs = {}, parts = setmetatable({}, {__mode="k"}), effects = setmetatable({}, {__mode="k"}), applied = false }
+local function applyFpsCap(cap) local setter = setfpscap or (syn and syn.set_fps_cap); if setter then pcall(setter, cap) end end
+local function applyFpsBoost(enable)
+    if enable then
+        if not fpsSaved.lighting then
+            fpsSaved.lighting = { GlobalShadows = Lighting.GlobalShadows, EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale, EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale, Brightness = Lighting.Brightness }
+        end
+        pcall(function() Lighting.GlobalShadows = false; Lighting.EnvironmentDiffuseScale = 0; Lighting.EnvironmentSpecularScale = 0 end)
+        for _, o in ipairs(Lighting:GetChildren()) do
+            if (o:IsA("PostEffect") or o:IsA("Atmosphere")) and fpsSaved.lightingObjs[o] == nil then
+                fpsSaved.lightingObjs[o] = o.Enabled; pcall(function() o.Enabled = false end)
+            end
+        end
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if d:IsA("BasePart") then
+                if fpsSaved.parts[d] == nil then fpsSaved.parts[d] = { Material = d.Material, CastShadow = d.CastShadow } end
+                pcall(function() d.CastShadow = false; if d.Material ~= Enum.Material.SmoothPlastic then d.Material = Enum.Material.SmoothPlastic end end)
+            elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
+                if fpsSaved.effects[d] == nil then fpsSaved.effects[d] = d.Enabled end
+                pcall(function() d.Enabled = false end)
+            elseif d:IsA("Decal") or d:IsA("Texture") then
+                if fpsSaved.effects[d] == nil then fpsSaved.effects[d] = d.Transparency end
+                pcall(function() d.Transparency = 1 end)
+            end
+        end
+        fpsSaved.applied = true; applyFpsCap(S.FpsCap)
+    elseif fpsSaved.applied then
+        if fpsSaved.lighting then pcall(function() Lighting.GlobalShadows = fpsSaved.lighting.GlobalShadows; Lighting.EnvironmentDiffuseScale = fpsSaved.lighting.EnvironmentDiffuseScale; Lighting.EnvironmentSpecularScale = fpsSaved.lighting.EnvironmentSpecularScale; Lighting.Brightness = fpsSaved.lighting.Brightness end) end
+        for o, en in pairs(fpsSaved.lightingObjs) do pcall(function() if o and o.Parent then o.Enabled = en end end) end
+        for d, info in pairs(fpsSaved.parts) do pcall(function() if d and d.Parent then d.Material = info.Material; d.CastShadow = info.CastShadow end end) end
+        for d, val in pairs(fpsSaved.effects) do pcall(function() if d and d.Parent then if d:IsA("Decal") or d:IsA("Texture") then d.Transparency = val else d.Enabled = val end end end) end
+        fpsSaved.applied = false
+    end
+end
+bind(Workspace.DescendantAdded, function(d)
+    if not S.FpsBoost then return end
+    task.defer(function()
+        if not S.FpsBoost or not d.Parent then return end
+        if d:IsA("BasePart") then
+            if fpsSaved.parts[d] == nil then fpsSaved.parts[d] = { Material = d.Material, CastShadow = d.CastShadow } end
+            pcall(function() d.CastShadow = false; if d.Material ~= Enum.Material.SmoothPlastic then d.Material = Enum.Material.SmoothPlastic end end)
+        elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
+            if fpsSaved.effects[d] == nil then fpsSaved.effects[d] = d.Enabled end
+            pcall(function() d.Enabled = false end)
+        elseif d:IsA("Decal") or d:IsA("Texture") then
+            if fpsSaved.effects[d] == nil then fpsSaved.effects[d] = d.Transparency end
+            pcall(function() d.Transparency = 1 end)
+        end
+    end)
+end)
+
+local function isRealNPC(model) return model ~= LP.Character and Players:GetPlayerFromCharacter(model) == nil end
+local BOSS_WORDS = { "boss", "super", "tank", "brute", "giant", "mutant", "juggernaut", "titan", "behemoth", "elite", "abomination", "colossus" }
+local function isBoss(model, hum)
+    if model:GetAttribute("Boss") or model:GetAttribute("IsBoss") then return true end
+    local n = model.Name:lower(); for _, w in ipairs(BOSS_WORDS) do if n:find(w, 1, true) then return true end end
+    return hum.MaxHealth >= S.BossHP
+end
+
+local lockedChar, lostAt = nil, nil
+local statusLabel, lastDbg = nil, nil
+local function setStatus(t) if statusLabel and statusLabel.Text ~= t then statusLabel.Text = t end end
+
+local function consider(ch, st, headOnly)
+    local part = headOnly and getHeadPart(ch) or getPart(ch)
+    if not part then return end
+    if isInSafeZone(ch) then return end
+    local worldDist = (part.Position - st.cam.CFrame.Position).Magnitude
+    if worldDist < S.MinAimDist then return end
+    local g = st.dbg; g.seen += 1
+    local worldPos = predictedPos(part, headOnly)
+    local v, on = st.cam:WorldToViewportPoint(worldPos)
+    if not on then g.off += 1; return end
+    local fovDist = (Vector2.new(v.X, v.Y) - st.center).Magnitude
+    if fovDist > st.fov then g.out += 1; return end
+    if not visible(part, ch, headOnly) then g.wall += 1; return end
+    local score = S.Priority == "Distance" and worldDist or fovDist
+    if not st.best or score < st.best then st.best, st.ch, st.part = score, ch, part end
+end
+
+local function pickTarget(fovOverride, headOnly)
+    local cam = Workspace.CurrentCamera
+    local st = { cam = cam, center = aimCenter(), fov = fovOverride or S.AimbotFOV, dbg = { seen = 0, off = 0, out = 0, wall = 0, team = 0 } }
+    lastDbg = st.dbg
+    for _, p in ipairs(Players:GetPlayers()) do
+        if isEnemy(p) then local ch = getChar(p); if ch then consider(ch, st, headOnly) end
+        elseif p ~= LP and getChar(p) then st.dbg.team += 1 end
+    end
+    if S.AimNPC then
+        for model, n in pairs(npcs) do
+            if n.hum.Health > 0 and model:IsDescendantOf(Workspace) and isRealNPC(model) then consider(model, st, headOnly) end
+        end
+    end
+    return st.ch, st.part
+end
+
+local function targetValid(ch)
+    if isInSafeZone(ch) then return false end
+    local hum = ch:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 or not ch:IsDescendantOf(Workspace) then return false end
+    local p = Players:GetPlayerFromCharacter(ch); if p then return isEnemy(p) end
+    return S.AimNPC and ch ~= LP.Character
+end
+
+------------------------------------------------------------------ Remote Silent Aim (NEW)
+local silentTargetHead = nil
+local silentActive = false
+local hookRestores = {}
+
+local fireRemote, hitRemote = nil, nil
+local shotTracker = {}  -- [shotId] = {pos = Vector3, t = os.clock()}
+local hookStats = { fireHits = 0, fireMiss = 0, hitRewrites = 0 }
+
+local function findRemotes()
+    local rem = ReplicatedStorage:FindFirstChild("Remotes")
+    if not rem then return false end
+    local f = rem:FindFirstChild(FIRE_REMOTE)
+    local h = rem:FindFirstChild(HIT_REMOTE)
+    if f and f:IsA("RemoteEvent") then fireRemote = f end
+    if h and h:IsA("RemoteEvent") then hitRemote = h end
+    return fireRemote ~= nil
+end
+
+task.spawn(function()
+    for i = 1, 120 do
+        if findRemotes() then
+            print("[CAMHUB v4] remotes OK: fire=" .. FIRE_REMOTE .. " hit=" .. (hitRemote and HIT_REMOTE or "nil"))
+            return
+        end
+        task.wait(0.5)
+    end
+    warn("[CAMHUB v4] remotes NOT found in 60s (need fresh dump)")
+end)
+
+-- Fire remote rewrite (11 args):
+-- (shotId, 1, origin, dir, cam1, cam2, -1, aimPos, flag, nil, ts)
+local function rewriteFire(args, n)
+    if n < 8 then return false end
+    if not silentTargetHead or not silentTargetHead.Parent then return false end
+    if typeof(args[3]) ~= "Vector3" or typeof(args[4]) ~= "Vector3" then return false end
+    if S.SilentChance < 100 and math.random(1, 100) > S.SilentChance then return false end
+
+    local char = silentTargetHead.Parent
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+
+    local origin = args[3]
+    local targetPos = predictedPos(silentTargetHead, true)
+    local dir = targetPos - origin
+    if dir.Magnitude < 0.1 then return false end
+    local unitDir = dir.Unit
+
+    -- arg[4]: aim direction
+    args[4] = unitDir
+
+    -- arg[5], arg[6]: perpendicular vectors
+    if n >= 6 and typeof(args[5]) == "Vector3" and typeof(args[6]) == "Vector3" then
+        local worldUp = Vector3.new(0, 1, 0)
+        if math.abs(unitDir.Y) > 0.99 then worldUp = Vector3.new(0, 0, 1) end
+        local right = unitDir:Cross(worldUp)
+        if right.Magnitude < 0.01 then right = Vector3.new(1, 0, 0) end
+        right = right.Unit
+        args[5] = right
+        args[6] = right:Cross(unitDir).Unit
+    end
+
+    -- arg[8]: aim position
+    if S.RewriteAimPos and n >= 8 and typeof(args[8]) == "Vector3" then
+        args[8] = targetPos
+    end
+
+    -- arg[9]: force hit flag (risky)
+    if S.ForceHitFlag and n >= 9 then
+        args[9] = true
+    end
+
+    -- Track shotId for hit rewrite
+    local shotId = args[1]
+    if shotId ~= nil then
+        shotTracker[shotId] = { pos = targetPos, t = os.clock() }
+    end
+    return true
+end
+
+-- Hit remote rewrite (3 args): (shotId, nil, hitPos)
+local function rewriteHit(args, n)
+    if n < 3 then return false end
+    if typeof(args[3]) ~= "Vector3" then return false end
+    local shotId = args[1]
+    local rec = shotId and shotTracker[shotId]
+    if not rec then return false end
+    args[3] = rec.pos
+    shotTracker[shotId] = nil
+    return true
+end
+
+local function setupSilentHooks()
+    if not hookmetamethod or not getnamecallmethod then
+        warn("[CAMHUB v4] hookmetamethod unavailable"); return
+    end
+    local ok = pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if method == "FireServer" then
+                local isCaller = false
+                if checkcaller then local okc, r = pcall(checkcaller); isCaller = okc and r end
+                if not isCaller and S.SilentAim then
+                    if fireRemote and self == fireRemote then
+                        local ok2, res = pcall(function()
+                            local n = select("#", ...)
+                            local args = { ... }
+                            if rewriteFire(args, n) then
+                                hookStats.fireHits = hookStats.fireHits + 1
+                                return oldNamecall(self, table.unpack(args, 1, n))
+                            end
+                            hookStats.fireMiss = hookStats.fireMiss + 1
+                            return oldNamecall(self, ...)
+                        end)
+                        if ok2 then return res end
+                        return oldNamecall(self, ...)
+                    elseif S.RewriteHit and hitRemote and self == hitRemote then
+                        local ok2, res = pcall(function()
+                            local n = select("#", ...)
+                            local args = { ... }
+                            if rewriteHit(args, n) then
+                                hookStats.hitRewrites = hookStats.hitRewrites + 1
+                                return oldNamecall(self, table.unpack(args, 1, n))
+                            end
+                            return oldNamecall(self, ...)
+                        end)
+                        if ok2 then return res end
+                        return oldNamecall(self, ...)
+                    end
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+        hookRestores[#hookRestores+1] = function() pcall(hookmetamethod, game, "__namecall", oldNamecall) end
+    end)
+    if ok then print("[CAMHUB v4] remote hook installed")
+    else warn("[CAMHUB v4] hook failed") end
+end
+setupSilentHooks()
+
+local fovRing = new("Frame", { AnchorPoint = Vector2.new(0.5,0.5), BackgroundTransparency = 1, Size = UDim2.fromOffset(S.AimbotFOV*2, S.AimbotFOV*2), Visible = false, Parent = gui })
+corner(fovRing, 9999); local fovStroke = stroke(fovRing, C.Moon2, 1.5, 0.25)
+
+local silentRing = new("Frame", { AnchorPoint = Vector2.new(0.5,0.5), BackgroundTransparency = 1, Size = UDim2.fromOffset(S.AimbotFOV*2, S.AimbotFOV*2), Visible = false, Parent = gui })
+corner(silentRing, 9999); local silentStroke = stroke(silentRing, C.Green, 1.4, 0.35)
+
+local silentDot = new("Frame", { AnchorPoint = Vector2.new(0.5,0.5), BackgroundColor3 = C.Green, Size = UDim2.fromOffset(10, 10), BorderSizePixel = 0, ZIndex = 12, Visible = false, Parent = gui })
+corner(silentDot, "full"); stroke(silentDot, Color3.new(1,1,1), 1.5, 0.1)
+
+local silentLine = new("Frame", { AnchorPoint = Vector2.new(0.5,0.5), BorderSizePixel = 0, BackgroundColor3 = C.Green, BackgroundTransparency = 0.25, Size = UDim2.fromOffset(0, 1.5), ZIndex = 11, Visible = false, Parent = gui })
+
+local lastTouchTurn = 0
+bind(UserInputService.TouchMoved, function(touch, gp) if gp then return end; if touch.Delta.Magnitude > 2 then lastTouchTurn = os.clock() end end)
+
+local smoothPos, smoothFor = nil, nil
+local cleanupTimer = 0
+
+RunService:BindToRenderStep("CamAimbotFOV", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    local now = os.clock()
+
+    if S.QuickHide then
+        fovRing.Visible = false; silentRing.Visible = false; silentDot.Visible = false; silentLine.Visible = false; return
+    end
+
+    local center = aimCenter()
+
+    fovRing.Visible = S.Aimbot and S.ShowFOV
+    if fovRing.Visible then
+        fovRing.Position = UDim2.fromOffset(center.X, center.Y)
+        fovRing.Size = UDim2.fromOffset(S.AimbotFOV*2, S.AimbotFOV*2)
+        fovStroke.Color = S.AimbotMode == "Snap" and C.Red or C.Moon2
+    end
+
+    silentRing.Visible = S.SilentAim and S.ShowSilentFOV
+    if silentRing.Visible then
+        silentRing.Position = UDim2.fromOffset(center.X, center.Y)
+        silentRing.Size = UDim2.fromOffset(S.AimbotFOV*2, S.AimbotFOV*2)
+    end
+
+    if S.SilentAim then
+        local _, sHead = pickTarget(S.AimbotFOV, true)
+        silentTargetHead = sHead
+        silentActive = sHead ~= nil
+    else
+        silentTargetHead, silentActive = nil, false
+    end
+
+    if S.SilentAim and S.ShowSilentDot and silentTargetHead and silentTargetHead.Parent then
+        local aimWorld = predictedPos(silentTargetHead, true)
+        local vp, onScreen = cam:WorldToViewportPoint(aimWorld)
+        if onScreen and vp.Z > 0 then
+            local targetVec = Vector2.new(vp.X, vp.Y)
+            silentDot.Position = UDim2.fromOffset(targetVec.X, targetVec.Y)
+            silentDot.Visible = true
+            local d = targetVec - center
+            silentLine.Size = UDim2.fromOffset(d.Magnitude, 1.5)
+            silentLine.Position = UDim2.fromOffset((center.X + targetVec.X)/2, (center.Y + targetVec.Y)/2)
+            silentLine.Rotation = math.deg(math.atan2(d.Y, d.X))
+            silentLine.Visible = d.Magnitude > 6
+        else
+            silentDot.Visible = false; silentLine.Visible = false
+        end
+    else
+        silentDot.Visible = false; silentLine.Visible = false
+    end
+
+    -- Cleanup old shot tracker entries
+    if now - cleanupTimer >= 1.0 then
+        cleanupTimer = now
+        for id, rec in pairs(shotTracker) do
+            if now - rec.t > MAX_SHOT_AGE then shotTracker[id] = nil end
+        end
+    end
+
+    if not S.Aimbot then
+        lockedChar, lostAt, smoothFor, smoothPos = nil, nil, nil, nil
+        if S.SilentAim then
+            local stats = ("F:%d M:%d H:%d"):format(hookStats.fireHits, hookStats.fireMiss, hookStats.hitRewrites)
+            if silentActive and silentTargetHead and silentTargetHead.Parent then
+                setStatus("สถานะ: กระสุนติดตาม -> " .. silentTargetHead.Parent.Name .. " [" .. stats .. "]")
+            else
+                setStatus("สถานะ: กระสุนติดตามหัว (รอเป้า) [" .. stats .. "]")
+            end
+        else
+            setStatus("สถานะ: ปิด Aimbot FOV")
+        end
+        return
+    end
+
+    if os.clock() - lastTouchTurn < 0.25 then setStatus("สถานะ: กำลังหมุนกล้องด้วยมือ..."); return end
+
+    local part
+    if S.Sticky and lockedChar then
+        local p = targetValid(lockedChar) and getPart(lockedChar)
+        if not p then lockedChar, lostAt = nil, nil
+        else
+            local vp, on = cam:WorldToViewportPoint(p.Position)
+            local inFov = on and (Vector2.new(vp.X, vp.Y) - center).Magnitude <= S.AimbotFOV * 1.15
+            if inFov and visible(p, lockedChar, false) then part, lostAt = p, nil
+            else lostAt = lostAt or os.clock(); if os.clock() - lostAt > 0.08 then lockedChar, lostAt = nil, nil end end
+        end
+    end
+    if not lockedChar then lockedChar, part = pickTarget(nil, false) end
+
+    if part then
+        local vp, on = cam:WorldToViewportPoint(part.Position)
+        local fovGap = on and (Vector2.new(vp.X, vp.Y) - center).Magnitude or 999
+        if fovGap <= 14 then setStatus("สถานะ: เล็งตรงเป้า -> " .. lockedChar.Name); return end
+
+        local target = predictedPos(part, false)
+        if smoothFor ~= lockedChar or not smoothPos then smoothFor, smoothPos = lockedChar, target
+        else smoothPos = smoothPos:Lerp(target, math.clamp(1 - math.exp(-20 * dt), 0.1, 0.85)) end
+
+        local camPos = cam.CFrame.Position
+        if (smoothPos - camPos).Magnitude > S.MinAimDist then
+            local curCF = cam.CFrame
+            local goalCF = CFrame.lookAt(camPos, smoothPos)
+            if S.AimbotMode == "Snap" then
+                cam.CFrame = goalCF
+            else
+                local rate = math.clamp(S.AimbotSmooth / 100, 0.06, 1) * 14
+                local alpha = 1 - math.exp(-rate * dt)
+                local blended = curCF.Rotation:Lerp(goalCF.Rotation, alpha)
+                local maxStep = math.rad(9)
+                local dot = math.clamp(curCF.LookVector:Dot(blended.LookVector), -1, 1)
+                if math.acos(dot) > maxStep then blended = curCF.Rotation:Lerp(goalCF.Rotation, math.clamp(alpha * 0.35, 0.04, 0.25)) end
+                cam.CFrame = CFrame.new(camPos) * blended
+            end
+        end
+        setStatus("สถานะ: Aimbot [" .. S.AimbotMode .. "] -> " .. lockedChar.Name)
+    elseif lastDbg then
+        local g = lastDbg
+        setStatus(("สถานะ: ไม่เจอเป้า | เห็น %d, นอกจอ %d, นอก FOV %d, กำแพง %d"):format(g.seen, g.off, g.out, g.wall))
+    end
+end)
+
+------------------------------------------------------------------ ESP
+local esp = {}
+local function makeESP()
+    local hl = new("Highlight", { FillTransparency = 0.65, OutlineTransparency = 0.1, OutlineColor = Color3.new(1,1,1), DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Enabled = false, Parent = espFolder })
+    local box = new("BillboardGui", { AlwaysOnTop = true, Size = UDim2.fromScale(4, 5.6), LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Parent = espFolder })
+    local boxFrame = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = box })
+    local boxStroke = new("UIStroke", { Thickness = 1.4, Color = ENEMY, Parent = boxFrame })
+    local info = new("BillboardGui", { AlwaysOnTop = true, Size = UDim2.fromOffset(150, 36), StudsOffset = Vector3.new(0, 2.6, 0), LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Parent = espFolder })
+    local nameL = new("TextLabel", { Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12, TextStrokeTransparency = 0.4, TextColor3 = C.Text, Text = "", Parent = info })
+    local barBg = new("Frame", { Position = UDim2.new(0.15, 0, 0, 17), Size = UDim2.new(0.7, 0, 0, 4), BorderSizePixel = 0, BackgroundColor3 = Color3.new(0,0,0), BackgroundTransparency = 0.35, Parent = info })
+    local bar = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = ALLY, Parent = barBg })
+    local distL = new("TextLabel", { Position = UDim2.new(0, 0, 0, 23), Size = UDim2.new(1, 0, 0, 12), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextStrokeTransparency = 0.5, TextColor3 = C.Sub, Text = "", Parent = info })
+    local line = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = ENEMY, Size = UDim2.fromOffset(0, 1.2), ZIndex = 0, Visible = false, Parent = gui })
+    return { line = line, hl = hl, box = box, stroke = boxStroke, info = info, name = nameL, barBg = barBg, bar = bar, dist = distL }
+end
+local function destroyESP(e) e.hl:Destroy(); e.box:Destroy(); e.info:Destroy(); e.line:Destroy() end
+local function hideESP(e) e.hl.Enabled = false; e.box.Enabled = false; e.info.Enabled = false; e.line.Visible = false end
+bind(Players.PlayerRemoving, function(p) if esp[p] then destroyESP(esp[p]); esp[p] = nil end end)
+
+local function drawESP(e, cam, ch, hum, hrp, col, dist, txt, chams, tracer)
+    e.hl.Adornee = ch; e.hl.FillColor = col; e.hl.Enabled = chams
+    e.box.Adornee = hrp; e.box.Enabled = S.Boxes; e.stroke.Color = col
+    e.info.Adornee = ch:FindFirstChild("Head") or hrp; e.info.Enabled = S.Names or S.Health or S.Distance
+    e.name.Visible = S.Names; e.name.Text = txt; e.name.TextColor3 = col
+    e.barBg.Visible = S.Health
+    local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+    e.bar.Size = UDim2.fromScale(frac, 1); e.bar.BackgroundColor3 = Color3.fromRGB(255,90,90):Lerp(ALLY, frac)
+    e.dist.Visible = S.Distance; e.dist.Text = math.floor(dist) .. " ม."
+    local v = cam:WorldToViewportPoint(hrp.Position)
+    if tracer and S.Tracers and v.Z > 0 and dist <= 650 then
+        local vs = cam.ViewportSize
+        local from = S.TracerFrom == "Top" and Vector2.new(vs.X/2, 12) or (S.TracerFrom == "Center" and vs/2 or Vector2.new(vs.X/2, vs.Y - 12))
+        local to = Vector2.new(v.X, v.Y); local d = to - from
+        e.line.BackgroundColor3 = col; e.line.Size = UDim2.fromOffset(d.Magnitude, 1.2)
+        e.line.Position = UDim2.fromOffset((from.X + to.X)/2, (from.Y + to.Y)/2)
+        e.line.Rotation = math.deg(math.atan2(d.Y, d.X)); e.line.Visible = true
+    else e.line.Visible = false end
+end
+
+bind(RunService.RenderStepped, function()
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    if S.QuickHide then
+        for _, e in pairs(esp) do hideESP(e) end
+        for _, n in pairs(npcs) do if n.e then hideESP(n.e) end end
+        return
+    end
+    local camPos = cam.CFrame.Position
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then
+            local e = esp[p]; local ch, hum = getChar(p); local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+            local ally = sameTeam(p); local show, dist = false, 0
+            if S.ESP and hrp and (not ally or S.ShowTeam) then dist = (hrp.Position - camPos).Magnitude; show = dist <= S.MaxDist end
+            if show then e = e or makeESP(); esp[p] = e; drawESP(e, cam, ch, hum, hrp, ally and ALLY or ENEMY, dist, p.DisplayName, S.Chams, true)
+            elseif e then hideESP(e) end
+        end
+    end
+    for model, n in pairs(npcs) do
+        if not model:IsDescendantOf(Workspace) or not isRealNPC(model) then
+            if n.e then destroyESP(n.e) end; npcs[model] = nil
+        else
+            local hum = n.hum; local hrp = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+            local show, boss, dist = false, false, 0
+            if (S.NPC or S.Boss) and hrp and hum.Health > 0 then
+                boss = isBoss(model, hum); dist = (hrp.Position - camPos).Magnitude
+                show = boss and (S.Boss and dist <= 5000) or (S.NPC and dist <= S.NPCDist)
+            end
+            if show then n.e = n.e or makeESP(); drawESP(n.e, cam, model, hum, hrp, boss and BOSS or ZOMBIE, dist, (boss and "[บอส] " or "") .. model.Name, boss and S.Chams or false, boss)
+            elseif n.e then hideESP(n.e) end
+        end
+    end
+end)
+
+------------------------------------------------------------------ Movement & Pickup
+local origWS = setmetatable({}, { __mode = "k" })
+bind(RunService.Heartbeat, function(dt)
+    local ch = LP.Character; local hum = ch and ch:FindFirstChildOfClass("Humanoid"); local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp then return end
+    local useWS = S.Run and S.RunMode == "WalkSpeed"
+    if useWS then
+        if origWS[hum] == nil then origWS[hum] = hum.WalkSpeed end
+        hum.WalkSpeed = S.RunSpeed
+    elseif origWS[hum] ~= nil then hum.WalkSpeed = origWS[hum]; origWS[hum] = nil end
+    if S.Run and S.RunMode == "CFrame" then
+        local md = hum.MoveDirection
+        if md.Magnitude > 0.05 then hrp.CFrame = hrp.CFrame + md.Unit * math.max(S.RunSpeed - 16, 0) * dt end
+    end
+end)
+
+local function promptPos(pp)
+    local par = pp.Parent
+    if par:IsA("BasePart") then return par.Position end
+    if par:IsA("Attachment") then return par.WorldPosition end
+    if par:IsA("Model") then return par:GetPivot().Position end
+end
+local function canLoot(pp)
+    local t = (pp.ActionText .. " " .. pp.ObjectText):lower()
+    for _, w in ipairs(LOOT_WORDS) do if t:find(w, 1, true) then return true end end
+    return false
+end
+
+local pickupApplied, acc = false, 0
+bind(RunService.Heartbeat, function(dt)
+    acc += dt; if acc < 0.12 then return end; acc = 0
+    local ch = LP.Character; local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    local hasOverride = S.FastPickup or S.Pickup1Sec
+    local restore = pickupApplied and not hasOverride
+    local targetHold = S.FastPickup and 0 or (S.Pickup1Sec and 1 or nil)
+    for pp, orig in pairs(prompts) do
+        if not pp:IsDescendantOf(Workspace) then prompts[pp] = nil
+        else
+            if targetHold ~= nil then if pp.HoldDuration ~= targetHold then pp.HoldDuration = targetHold end
+            elseif restore then pp.HoldDuration = orig end
+            if S.AutoPickup and hrp and fireproximityprompt and pp.Enabled then
+                local pos = promptPos(pp)
+                if pos and (pos - hrp.Position).Magnitude <= math.min(S.PickRange, pp.MaxActivationDistance) and canLoot(pp) then
+                    local now = os.clock()
+                    if now - (lastFire[pp] or 0) > 0.6 then lastFire[pp] = now; pcall(fireproximityprompt, pp) end
+                end
+            end
+        end
+    end
+    pickupApplied = hasOverride
+end)
+
+------------------------------------------------------------------ UI Structure
+local holder = new("Frame", { Parent = gui, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1 })
+local fit = new("UIScale", { Parent = holder })
+local wrap = new("Frame", { Parent = holder, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false })
+local anim = new("UIScale", { Parent = wrap, Scale = 0.88 })
+local main = new("CanvasGroup", { Parent = wrap, Size = UDim2.fromScale(1,1), BackgroundColor3 = C.Main, BorderSizePixel = 0, GroupTransparency = 1 }); corner(main, 14)
+local border = new("Frame", { Parent = wrap, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, ZIndex = 5 }); corner(border, 14)
+local borderStroke = stroke(border, C.Stroke, 1.2, 1)
+
+local top = new("Frame", { Parent = main, Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1 })
+local logo = moon(top, 30, C.Main); logo.Position = UDim2.fromOffset(16, 11)
+local titleW = TextService:GetTextSize(HUB_NAME, 18, Enum.Font.GothamBold, Vector2.new(1000, 100)).X
+label(top, HUB_NAME, 18, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(58, 0), UDim2.new(0, titleW + 4, 1, 0))
+label(top, DISCORD_TAG, 13, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(58 + titleW + 8, 2), UDim2.new(0, 200, 1, 0))
+new("Frame", { Parent = top, Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Color3.new(1,1,1), BackgroundTransparency = 0.95, BorderSizePixel = 0 })
+
+local function topButton(offset, iconName)
+    local b = new("TextButton", { Parent = top, Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -offset, 0.5, 0), Size = UDim2.fromOffset(32, 32), BackgroundColor3 = Color3.new(1,1,1), BackgroundTransparency = 0.96 })
+    corner(b, 9); stroke(b, C.Stroke, 1)
+    local _, list = iconBox(b, iconName, C.Sub, 14)
+    bind(b.MouseEnter, function() tween(b, 0.2, { BackgroundTransparency = 0.9 }); paint(list, C.Text) end)
+    bind(b.MouseLeave, function() tween(b, 0.2, { BackgroundTransparency = 0.96 }); paint(list, C.Sub) end)
+    pressable(b); return b
+end
+local closeBtn = topButton(12, "close"); local minBtn = topButton(52, "restore")
+
+local side = new("Frame", { Parent = main, Position = UDim2.fromOffset(8, 60), Size = UDim2.new(0, 50, 1, -68), BackgroundColor3 = C.Side, BorderSizePixel = 0 }); corner(side, 12); stroke(side, C.Stroke, 1, 0.3)
+local indicator = new("Frame", { Parent = side, Position = UDim2.fromOffset(5, 6), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Color3.fromRGB(34,34,39), BorderSizePixel = 0 }); corner(indicator, 10); stroke(indicator, Color3.fromRGB(62,62,70), 1)
+local accent = new("Frame", { Parent = side, Position = UDim2.fromOffset(0, 18), Size = UDim2.fromOffset(3, 16), BackgroundColor3 = C.Moon2, BorderSizePixel = 0 }); corner(accent, "full")
+local sideAvatar = new("ImageLabel", { Parent = side, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Color3.fromRGB(30,30,35), BorderSizePixel = 0 }); corner(sideAvatar, 10); stroke(sideAvatar, C.Stroke, 1)
+local content = new("Frame", { Parent = main, Position = UDim2.fromOffset(68, 60), Size = UDim2.new(1, -76, 1, -68), BackgroundTransparency = 1 })
+
+local toast = new("Frame", { Parent = main, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 60), Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = Color3.fromRGB(28,28,33), BorderSizePixel = 0, ZIndex = 10 })
+corner(toast, 10); stroke(toast, C.Moon2, 1, 0.5); new("UIPadding", { Parent = toast, PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) })
+local toastText = label(toast, "", 13, C.Text, Enum.Font.GothamMedium, UDim2.new(), UDim2.new(0, 0, 1, 0), { AutomaticSize = Enum.AutomaticSize.X, ZIndex = 11, TextTruncate = Enum.TextTruncate.None })
+
+local toastId = 0
+local function notify(msg)
+    toastId += 1; local id = toastId; toastText.Text = msg
+    tween(toast, 0.45, { Position = UDim2.new(0.5, 0, 1, -14) }, Enum.EasingStyle.Back)
+    task.delay(2.2, function() if id == toastId then tween(toast, 0.35, { Position = UDim2.new(0.5, 0, 1, 60) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In) end end)
+end
+local function copy(str, msg)
+    local f = setclipboard or toclipboard or (syn and syn.write_clipboard)
+    if f and pcall(f, str) then notify(msg) else notify("ไม่รองรับการคัดลอกคลิปบอร์ด") end
+end
+local function card(parent, pos, size, accentColor, colorSeq, transSeq, rot)
+    local f = new("Frame", { Parent = parent, Position = pos, Size = size, BackgroundColor3 = C.Card, BorderSizePixel = 0 }); corner(f, 12)
+    local st = stroke(f, C.Stroke, 1)
+    if colorSeq then
+        local g = new("Frame", { Parent = f, Size = UDim2.fromScale(1,1), BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0, ZIndex = 0 }); corner(g, 12)
+        new("UIGradient", { Parent = g, Color = colorSeq, Transparency = transSeq, Rotation = rot or 0 })
+    end
+    bind(f.MouseEnter, function() tween(st, 0.3, { Color = accentColor:Lerp(Color3.new(1,1,1), 0.15) }) end)
+    bind(f.MouseLeave, function() tween(st, 0.3, { Color = C.Stroke }) end)
+    return f
+end
+local function tile(parent, pos, size, title, value, titleSize)
+    local b = new("TextButton", { Parent = parent, Text = "", AutoButtonColor = false, Position = pos, Size = size, BackgroundColor3 = Color3.new(1,1,1), BackgroundTransparency = 0.93 }); corner(b, 7); stroke(b, Color3.new(1,1,1), 1, 0.94)
+    label(b, title, titleSize or 12, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(12, 0), UDim2.new(1, -16, 0.5, 0), { TextYAlignment = Enum.TextYAlignment.Bottom })
+    local v = label(b, value, (titleSize or 12) - 2, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(12, 0.5, 2), UDim2.new(1, -16, 0.5, -2), { TextYAlignment = Enum.TextYAlignment.Top })
+    hoverBg(b, 0.93, 0.87); pressable(b); return b, v
+end
+
+local tabs = { { "home", "หน้าหลัก" }, { "code", "Aimbot FOV" }, { "pin", "ESP" }, { "user", "วิ่ง" }, { "star", "เก็บของ" }, { "gear", "ตั้งค่า" } }
+local pages = {}
+local function makeScrollPage()
+    local cg = new("CanvasGroup", { Parent = content, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false, GroupTransparency = 1 })
+    local sf = new("ScrollingFrame", { Parent = cg, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.Moon2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y })
+    new("UIListLayout", { Parent = sf, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+    new("UIPadding", { Parent = sf, PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 10) })
+    return cg, sf
+end
+
+-- Page 1: Home
+local home, homeScroll = makeScrollPage(); homeScroll.AutomaticCanvasSize = Enum.AutomaticSize.None; homeScroll.Size = UDim2.fromScale(1,1); pages[1] = home
+local pfp = new("ImageLabel", { Parent = home, Size = UDim2.fromOffset(80,80), BackgroundColor3 = Color3.fromRGB(30,30,35), BorderSizePixel = 0 }); corner(pfp, 12); stroke(pfp, C.Stroke, 1)
+local greet = new("Frame", { Parent = home, Position = UDim2.fromOffset(92, 9), Size = UDim2.new(1, -92, 0, 62), BackgroundColor3 = C.Card, BorderSizePixel = 0 }); corner(greet, 10); stroke(greet, C.Stroke, 1)
+label(greet, "สวัสดี, " .. LP.DisplayName, 17, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(14, 10), UDim2.new(1, -28, 0, 22))
+label(greet, LP.Name .. " - " .. HUB_NAME, 14, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(14, 33), UDim2.new(1, -28, 0, 18))
+
+local server = card(home, UDim2.fromOffset(0, 92), UDim2.new(0.5, -4, 0, 200), C.Green, ColorSequence.new(C.Green), ns(0, 0.45, 0.55, 1, 1, 1), -45)
+label(server, "เซิร์ฟเวอร์", 14, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(12, 10), UDim2.new(1, -24, 0, 18))
+label(server, "ข้อมูลเซิร์ฟเวอร์ปัจจุบัน", 10, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(12, 28), UDim2.new(1, -24, 0, 14))
+local _, playersV = tile(server, UDim2.new(0, 12, 0, 52), UDim2.new(0.4, -15, 0, 40), "ผู้เล่น", "0 คน")
+local _, maxV = tile(server, UDim2.new(0.4, 3, 0, 52), UDim2.new(0.6, -15, 0, 40), "สูงสุด", "0 คน")
+local _, pingV = tile(server, UDim2.new(0, 12, 0, 98), UDim2.new(0.32, -15, 0, 40), "ปิง", "0ms")
+local _, regionV = tile(server, UDim2.new(0.32, 3, 0, 98), UDim2.new(0.68, -15, 0, 40), "ภูมิภาค", "...")
+local _, timeV = tile(server, UDim2.new(0, 12, 0, 144), UDim2.new(0.45, -15, 0, 40), "เวลาในห้อง", "00:00:00")
+local joinBtn = tile(server, UDim2.new(0.45, 3, 0, 144), UDim2.new(0.55, -15, 0, 40), "สคริปต์เข้าห้อง", "แตะเพื่อคัดลอก")
+
+local discord = card(home, UDim2.fromOffset(0, 298), UDim2.new(0.5, -4, 0, 84), C.Blue, ColorSequence.new(C.Blue, C.Purple), ns(0, 0.05, 0.65, 0.8, 1, 1), 0)
+label(discord, "ดิสคอร์ด", 22, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(16, 14), UDim2.new(1, -32, 0, 26))
+label(discord, "แตะเพื่อคัดลอกลิงก์เชิญ", 14, Color3.fromRGB(220,222,255), Enum.Font.Gotham, UDim2.fromOffset(16, 44), UDim2.new(1, -32, 0, 18))
+local discordBtn = new("TextButton", { Parent = discord, Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1,1), ZIndex = 3 }); pressable(discordBtn)
+
+local execName = "Roblox"
+if identifyexecutor then local ok, n = pcall(identifyexecutor); if ok and n then execName = tostring(n) end end
+local exec = card(home, UDim2.new(0.5, 4, 0, 92), UDim2.new(0.5, -4, 0, 84), C.Red, ColorSequence.new(C.Red), ns(0, 0.1, 0.75, 1, 1, 1), 15)
+label(exec, execName, 18, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(14, 14), UDim2.new(1, -28, 0, 22))
+label(exec, "พร้อมใช้งานบนมือถือ", 12, Color3.fromRGB(255,175,175), Enum.Font.GothamMedium, UDim2.fromOffset(14, 40), UDim2.new(1, -28, 0, 32))
+
+local friends = card(home, UDim2.new(0.5, 4, 0, 182), UDim2.new(0.5, -4, 0, 200), C.Yellow, ColorSequence.new(C.Yellow), ns(0, 0.5, 0.55, 1, 1, 1), -45)
+label(friends, "เพื่อน", 17, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(14, 12), UDim2.new(1, -28, 0, 20))
+local _, inServerV = tile(friends, UDim2.new(0, 12, 0, 70), UDim2.new(0.5, -15, 0, 56), "ในห้องนี้", "...", 13)
+local _, offlineV = tile(friends, UDim2.new(0.5, 3, 0, 70), UDim2.new(0.5, -15, 0, 56), "ออฟไลน์", "...", 13)
+local _, onlineV = tile(friends, UDim2.new(0, 12, 0, 132), UDim2.new(0.5, -15, 0, 56), "ออนไลน์", "...", 13)
+local _, allV = tile(friends, UDim2.new(0.5, 3, 0, 132), UDim2.new(0.5, -15, 0, 56), "ทั้งหมด", "...", 13)
+
+local orderN = 0
+local function nextOrder() orderN += 1; return orderN end
+local function addHeader(sf, title, sub)
+    local f = new("Frame", { Parent = sf, Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1, LayoutOrder = nextOrder() })
+    label(f, title, 20, C.Text, Enum.Font.GothamBold, UDim2.fromOffset(2, 2), UDim2.new(1, -4, 0, 24))
+    label(f, sub, 12, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(2, 26), UDim2.new(1, -4, 0, 16))
+end
+local function addSection(sf, text)
+    local f = new("Frame", { Parent = sf, Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = nextOrder() })
+    local bar = new("Frame", { Parent = f, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(3, 12), BackgroundColor3 = C.Moon2, BorderSizePixel = 0 }); corner(bar, 2)
+    label(f, text, 11, C.Moon2, Enum.Font.GothamBold, UDim2.fromOffset(12, 0), UDim2.new(1, -12, 1, 0))
+end
+local function addRow(sf, h)
+    local f = new("Frame", { Parent = sf, Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = C.Card, BorderSizePixel = 0, LayoutOrder = nextOrder() }); corner(f, 10); stroke(f, C.Stroke, 1); return f
+end
+
+local toggleSyncs = {}
+local function addToggle(sf, text, key, onChange)
+    local f = addRow(sf, 38)
+    label(f, text, 13, C.Text, Enum.Font.GothamMedium, UDim2.fromOffset(14, 0), UDim2.new(1, -80, 1, 0))
+    local sw = new("Frame", { Parent = f, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = S[key] and C.Moon2 or C.Off, BorderSizePixel = 0 }); corner(sw, "full")
+    local knob = new("Frame", { Parent = sw, AnchorPoint = Vector2.new(0, 0.5), Position = S[key] and UDim2.new(1, -20, 0.5, 0) or UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.Text, BorderSizePixel = 0 }); corner(knob, "full")
+    local function sync()
+        tween(sw, 0.16, { BackgroundColor3 = S[key] and C.Moon2 or C.Off })
+        tween(knob, 0.16, { Position = S[key] and UDim2.new(1, -20, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
+        if onChange then onChange(S[key]) end
+    end
+    toggleSyncs[key] = sync
+    local btn = new("TextButton", { Parent = f, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "" })
+    bind(btn.Activated, function() S[key] = not S[key]; sync() end)
+end
+
+local function addSlider(sf, text, key, min, max, step, suffix, onChange)
+    local f = addRow(sf, 52)
+    label(f, text, 13, C.Text, Enum.Font.GothamMedium, UDim2.fromOffset(14, 6), UDim2.new(1, -100, 0, 18))
+    local valL = label(f, tostring(S[key]) .. (suffix or ""), 12, C.Moon2, Enum.Font.GothamBold, UDim2.new(1, -86, 0, 6), UDim2.fromOffset(74, 18), { TextXAlignment = Enum.TextXAlignment.Right })
+    local bar = new("Frame", { Parent = f, Position = UDim2.new(0, 14, 0, 34), Size = UDim2.new(1, -28, 0, 6), BackgroundColor3 = C.Off, BorderSizePixel = 0 }); corner(bar, 3)
+    local fill = new("Frame", { Parent = bar, Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Moon2, BorderSizePixel = 0 }); corner(fill, 3)
+    local function render() fill.Size = UDim2.fromScale(math.clamp((S[key] - min) / (max - min), 0, 1), 1); valL.Text = tostring(S[key]) .. (suffix or "") end
+    render()
+    local dragging = false
+    local function setX(x)
+        local a = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+        S[key] = math.floor((min + (max - min) * a) / step + 0.5) * step; render()
+        if onChange then onChange(S[key]) end
+    end
+    local hit = new("TextButton", { Parent = f, Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 1, -24), BackgroundTransparency = 1, Text = "" })
+    bind(hit.InputBegan, function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true; sf.ScrollingEnabled = false; setX(input.Position.X) end end)
+    bind(UserInputService.InputChanged, function(input) if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then setX(input.Position.X) end end)
+    bind(UserInputService.InputEnded, function(input) if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then dragging = false; sf.ScrollingEnabled = true end end)
+end
+
+local LABELS = { Head = "หัว", Neck = "คอ", Body = "ตัว", Bottom = "ล่าง", Center = "กลาง", Top = "บน", Snap = "ดูดทันที", Smooth = "นุ่มนวล", FOV = "วง FOV", Distance = "ระยะใกล้" }
+local function lbl(v) return LABELS[v] or v end
+local function addCycle(sf, text, key, options)
+    local f = addRow(sf, 38)
+    label(f, text, 13, C.Text, Enum.Font.GothamMedium, UDim2.fromOffset(14, 0), UDim2.new(1, -130, 1, 0))
+    local b = new("TextButton", { Parent = f, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(104, 24), BackgroundColor3 = C.Surface, BorderSizePixel = 0, AutoButtonColor = false, Text = lbl(S[key]) .. " ›", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.Moon2 }); corner(b, 7); stroke(b, C.Stroke, 1)
+    bind(b.Activated, function() local idx = table.find(options, S[key]) or 0; S[key] = options[idx % #options + 1]; b.Text = lbl(S[key]) .. " ›" end)
+end
+
+-- Page 2: Aimbot + Remote Silent Aim
+local aimPage, aimScroll = makeScrollPage(); pages[2] = aimPage
+addHeader(aimScroll, "Aimbot FOV & Remote Silent Aim", "เล็งอัตโนมัติ + เบี่ยงทิศกระสุนผ่าน remote hook")
+local stRow = addRow(aimScroll, 38)
+statusLabel = label(stRow, "สถานะ: -", 11, C.Moon2, Enum.Font.GothamMedium, UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, 0))
+
+addSection(aimScroll, "Remote Silent Aim (กระสุนติดตามหัว)")
+addToggle(aimScroll, "เปิดกระสุนติดตามหัว (Remote Hook)", "SilentAim")
+addToggle(aimScroll, "แสดงวง FOV กระสุน", "ShowSilentFOV")
+addToggle(aimScroll, "แสดงจุดเป้าที่กระสุนติดตาม", "ShowSilentDot")
+addSlider(aimScroll, "โอกาสติดเป้า", "SilentChance", 10, 100, 5, " %")
+addToggle(aimScroll, "Rewrite Hit Pos (arg3)", "RewriteHit")
+addToggle(aimScroll, "Rewrite Aim Pos (arg8)", "RewriteAimPos")
+addToggle(aimScroll, "Force Hit Flag (arg9) [เสี่ยง]", "ForceHitFlag")
+
+addSection(aimScroll, "Aimbot กล้อง")
+addToggle(aimScroll, "เปิด Aimbot FOV", "Aimbot")
+addToggle(aimScroll, "แสดงวงกลม FOV", "ShowFOV")
+addSlider(aimScroll, "รัศมี FOV", "AimbotFOV", 40, 360, 5, " px")
+addCycle(aimScroll, "โหมด Aimbot", "AimbotMode", { "Smooth", "Snap" })
+addSlider(aimScroll, "ความนุ่มนวล", "AimbotSmooth", 10, 100, 1, " %")
+addSlider(aimScroll, "ระยะต่ำสุดที่เล็ง", "MinAimDist", 0, 50, 1, " ม.")
+addToggle(aimScroll, "กันดึงในโซนปลอดภัย", "SafeZoneGuard")
+addCycle(aimScroll, "ตำแหน่งเล็ง", "Part", { "Head", "Neck", "Body" })
+addCycle(aimScroll, "ลำดับความสำคัญ", "Priority", { "FOV", "Distance" })
+addToggle(aimScroll, "เกาะเป้าเดิม (Sticky)", "Sticky")
+addToggle(aimScroll, "คาดการณ์ความเร็วเป้า", "Prediction")
+addSlider(aimScroll, "ค่าคาดการณ์", "PredFactor", 0.02, 0.35, 0.01, " วิ")
+addToggle(aimScroll, "เล็ง NPC / ซอมบี้", "AimNPC")
+addToggle(aimScroll, "เช็กทีม", "TeamCheck")
+addToggle(aimScroll, "เช็กกำแพง", "WallCheck")
+
+-- Page 3: ESP
+local espPage, espScroll = makeScrollPage(); pages[3] = espPage
+addHeader(espScroll, "ESP มองทะลุ", "ผู้เล่น บอส และ NPC")
+addSection(espScroll, "เป้าหมาย"); addToggle(espScroll, "ESP ผู้เล่น", "ESP"); addToggle(espScroll, "ESP บอส", "Boss"); addToggle(espScroll, "ESP ซอมบี้ / NPC", "NPC")
+addSection(espScroll, "การแสดงผล"); addToggle(espScroll, "กรอบ", "Boxes"); addToggle(espScroll, "เส้นนำทาง", "Tracers"); addCycle(espScroll, "จุดเริ่มเส้น", "TracerFrom", { "Bottom", "Center", "Top" }); addToggle(espScroll, "เรืองแสงตัว (Highlight)", "Chams"); addToggle(espScroll, "ชื่อ", "Names"); addToggle(espScroll, "แถบเลือด", "Health"); addToggle(espScroll, "ระยะทาง", "Distance"); addToggle(espScroll, "แสดงเพื่อนร่วมทีม", "ShowTeam")
+addSection(espScroll, "ระยะตรวจจับ"); addSlider(espScroll, "ระยะผู้เล่นสูงสุด", "MaxDist", 200, 3000, 50, " ม."); addSlider(espScroll, "ระยะ NPC สูงสุด", "NPCDist", 100, 2000, 50, " ม."); addSlider(espScroll, "บอสเมื่อเลือด ≥", "BossHP", 200, 50000, 100, "")
+
+-- Page 4: Movement
+local movePage, moveScroll = makeScrollPage(); pages[4] = movePage
+addHeader(moveScroll, "การเคลื่อนที่", "ปรับความเร็ว WalkSpeed และ CFrame")
+addToggle(moveScroll, "เปิดวิ่งเร็ว", "Run"); addCycle(moveScroll, "โหมดวิ่ง", "RunMode", { "WalkSpeed", "CFrame" }); addSlider(moveScroll, "ความเร็ว", "RunSpeed", 16, 150, 1, "")
+
+-- Page 5: Pickup
+local lootPage, lootScroll = makeScrollPage(); pages[5] = lootPage
+addHeader(lootScroll, "เก็บของ", "ตัวช่วย ProximityPrompt")
+addToggle(lootScroll, "เก็บทันที (0 วิ)", "FastPickup", function(on)
+    if on and S.Pickup1Sec then S.Pickup1Sec = false; if toggleSyncs.Pickup1Sec then toggleSyncs.Pickup1Sec() end end
+end)
+addToggle(lootScroll, "เก็บของ 1 วิ (HoldDuration = 1)", "Pickup1Sec", function(on)
+    if on and S.FastPickup then S.FastPickup = false; if toggleSyncs.FastPickup then toggleSyncs.FastPickup() end end
+end)
+addToggle(lootScroll, "เก็บของใกล้ตัวอัตโนมัติ", "AutoPickup")
+addSlider(lootScroll, "ระยะเก็บของ", "PickRange", 5, 30, 1, " ม.")
+
+-- Page 6: Settings
+local setPage, setScroll = makeScrollPage(); pages[6] = setPage
+addHeader(setScroll, "ตั้งค่า", "บูส FPS ซ่อน UI ด่วน ถอดสคริปต์ และคืนค่าเดิม")
+addSection(setScroll, "บูส FPS")
+addToggle(setScroll, "เปิดบูส FPS (ลดเงา/เอฟเฟกต์/พื้นผิว)", "FpsBoost", function(on)
+    applyFpsBoost(on); notify(on and "เปิดบูส FPS แล้ว" or "คืนค่ากราฟิกเดิมแล้ว")
+end)
+addSlider(setScroll, "ลิมิต FPS", "FpsCap", 30, 240, 10, " FPS", function(v) if S.FpsBoost then applyFpsCap(v) end end)
+addSection(setScroll, "การแสดงผล")
+addToggle(setScroll, "ซ่อน UI ด่วน", "QuickHide", function(hidden) gui.Enabled = not hidden end)
+addSection(setScroll, "สถานะ Remote")
+local infoRow = addRow(setScroll, 74)
+label(infoRow, "Fire: " .. FIRE_REMOTE, 11, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(14, 8), UDim2.new(1, -28, 0, 14))
+label(infoRow, "Hit: " .. HIT_REMOTE, 11, C.Sub, Enum.Font.Gotham, UDim2.fromOffset(14, 26), UDim2.new(1, -28, 0, 14))
+label(infoRow, "Anti-cheat: jf7efwnop28g (ไม่แตะ)", 10, C.Moon2, Enum.Font.Gotham, UDim2.fromOffset(14, 50), UDim2.new(1, -28, 0, 14))
+local unloadRow = addRow(setScroll, 44)
+local unloadBtn = new("TextButton", { Parent = unloadRow, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "ปิด CAMHUB และคืนค่าทั้งหมด", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = C.Red })
+bind(unloadBtn.Activated, function() if env.__CAMHUB then env.__CAMHUB() end end)
+
+------------------------------------------------------------------ Sidebar
+local iconSets, current = {}, 0
+local function selectTab(i)
+    if i == current then return end
+    local y = 6 + (i - 1) * 44
+    tween(indicator, 0.4, { Position = UDim2.fromOffset(5, y) }); tween(accent, 0.4, { Position = UDim2.fromOffset(0, y + 12) })
+    for j, list in ipairs(iconSets) do paint(list, j == i and C.IconOn or C.Icon) end
+    local old = pages[current]; current = i
+    if old then local tw = tween(old, 0.2, { GroupTransparency = 1, Position = UDim2.fromOffset(0, -8) }); tw.Completed:Connect(function() if pages[current] ~= old then old.Visible = false end end) end
+    local p = pages[i]; p.Visible = true; p.GroupTransparency = 1; p.Position = UDim2.fromOffset(0, 12); tween(p, 0.45, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) })
+end
+for i, t in ipairs(tabs) do
+    local b = new("TextButton", { Parent = side, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 6 + (i - 1) * 44), Size = UDim2.fromOffset(40, 40), ZIndex = 2 })
+    local box, list = iconBox(b, t[1], C.Icon, 20); iconSets[i] = list; local s = new("UIScale", { Parent = box })
+    bind(b.MouseEnter, function() tween(s, 0.25, { Scale = 1.12 }, Enum.EasingStyle.Back); if current ~= i then paint(list, Color3.fromRGB(205,205,212)) end end)
+    bind(b.MouseLeave, function() tween(s, 0.25, { Scale = 1 }); if current ~= i then paint(list, C.Icon) end end)
+    bind(b.MouseButton1Down, function() tween(s, 0.1, { Scale = 0.88 }) end)
+    bind(b.MouseButton1Up, function() tween(s, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
+    bind(b.MouseButton1Click, function() selectTab(i) end)
+end
+
+local opened, collapsed = false, false
+local function setOpen(state)
+    opened = state
+    if state then wrap.Visible = true; tween(anim, 0.5, { Scale = 1 }, Enum.EasingStyle.Back); tween(main, 0.35, { GroupTransparency = 0 }); tween(borderStroke, 0.35, { Transparency = 0 })
+    else tween(anim, 0.3, { Scale = 0.88 }, Enum.EasingStyle.Back, Enum.EasingDirection.In); tween(main, 0.28, { GroupTransparency = 1 }); tween(borderStroke, 0.28, { Transparency = 1 }); task.delay(0.3, function() if not opened then wrap.Visible = false end end) end
+end
+bind(closeBtn.MouseButton1Click, function() setOpen(false) end)
+bind(minBtn.MouseButton1Click, function() collapsed = not collapsed; local sz = collapsed and UDim2.new(1, 0, 0, 52) or UDim2.fromScale(1, 1); tween(main, 0.45, { Size = sz }); tween(border, 0.45, { Size = sz }) end)
+bind(joinBtn.MouseButton1Click, function() copy(string.format('game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s", game:GetService("Players").LocalPlayer)', game.PlaceId, game.JobId), "คัดลอกสคริปต์เข้าห้องแล้ว!") end)
+bind(discordBtn.MouseButton1Click, function() copy(DISCORD_LINK, "คัดลอกลิงก์ดิสคอร์ดแล้ว!") end)
+
+-- Floating moon button
+local toggle = new("TextButton", { Parent = gui, Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 50, 0.5, 0), Size = UDim2.fromOffset(54, 54), BackgroundColor3 = C.Main, ZIndex = 20 }); corner(toggle, "full"); stroke(toggle, C.Moon2, 1.5, 0.45)
+local toggleScale = new("UIScale", { Parent = toggle })
+local toggleMoon = moon(toggle, 28, C.Main); toggleMoon.AnchorPoint = Vector2.new(0.5, 0.5); toggleMoon.Position = UDim2.fromScale(0.5, 0.5); toggleMoon.ZIndex = 21
+for _, d in ipairs(toggleMoon:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = 21 end end
+
+local function isMove(input, start) return start.UserInputType == Enum.UserInputType.Touch and input == start or input.UserInputType == Enum.UserInputType.MouseMovement end
+local function isEnd(input, start) return start.UserInputType == Enum.UserInputType.Touch and input == start or input.UserInputType == Enum.UserInputType.MouseButton1 end
+local tgInput, tgStart, tgPos, tgMoved, dragInput, dragStart, dragPos
+bind(toggle.InputBegan, function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then tgInput, tgStart, tgPos, tgMoved = input, input.Position, toggle.Position, false; tween(toggleScale, 0.12, { Scale = 0.88 }) end end)
+bind(top.InputBegan, function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragInput, dragStart, dragPos = input, input.Position, holder.Position end end)
+bind(UserInputService.InputChanged, function(input)
+    if tgInput and isMove(input, tgInput) then local d = input.Position - tgStart; if d.Magnitude > 6 then tgMoved = true end; if tgMoved then tween(toggle, 0.08, { Position = UDim2.new(tgPos.X.Scale, tgPos.X.Offset + d.X, tgPos.Y.Scale, tgPos.Y.Offset + d.Y) }, Enum.EasingStyle.Linear) end end
+    if dragInput and isMove(input, dragInput) then local d = input.Position - dragStart; tween(holder, 0.12, { Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + d.X, dragPos.Y.Scale, dragPos.Y.Offset + d.Y) }) end
+end)
+bind(UserInputService.InputEnded, function(input)
+    if tgInput and isEnd(input, tgInput) then tgInput = nil; tween(toggleScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back); if not tgMoved then setOpen(not opened); tween(toggleMoon, 0.6, { Rotation = toggleMoon.Rotation + 360 }, Enum.EasingStyle.Back) end end
+    if dragInput and isEnd(input, dragInput) then dragInput = nil end
+end)
+
+local function updateFit() local vp = Camera.ViewportSize; fit.Scale = math.clamp(math.min((vp.X - 90) / W, (vp.Y - 24) / H), 0.38, 1) end
+updateFit(); bind(Camera:GetPropertyChangedSignal("ViewportSize"), updateFit)
+
+task.spawn(function() local ok, img = pcall(function() return Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150) end); if ok then pfp.Image = img; sideAvatar.Image = img end end)
+task.spawn(function() local ok, region = pcall(function() return LocalizationService:GetCountryRegionForPlayerAsync(LP) end); regionV.Text = ok and region or "ไม่ทราบ" end)
+
+local function countText(n, cap) return n == 0 and "ไม่มีเพื่อน" or (n .. (cap and " คนทั้งหมด" or " คน")) end
+local function refreshFriends()
+    local all = 0; pcall(function() local pages = Players:GetFriendsAsync(LP.UserId); while true do all += #pages:GetCurrentPage(); if pages.IsFinished then break end; pages:AdvanceToNextPageAsync() end end)
+    local online = 0; pcall(function() online = #LP:GetFriendsOnline(200) end)
+    local here = 0; for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then local ok, f = pcall(LP.IsFriendsWith, LP, p.UserId); if ok and f then here += 1 end end end
+    inServerV.Text = countText(here); onlineV.Text = countText(online); offlineV.Text = countText(math.max(all - online, 0)); allV.Text = countText(all, true)
+end
+task.spawn(function() while gui.Parent do refreshFriends(); task.wait(30) end end)
+
+local startTime = os.clock()
+local function getPing()
+    local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end); if ok and v and v > 0 then return math.floor(v) end
+    local ok2, v2 = pcall(function() return LP:GetNetworkPing() * 2000 end); return ok2 and math.floor(v2) or 0
+end
+task.spawn(function()
+    while gui.Parent do
+        local t = os.clock() - startTime
+        playersV.Text = #Players:GetPlayers() .. " คน"; maxV.Text = Players.MaxPlayers .. " คน"; pingV.Text = getPing() .. "ms"
+        timeV.Text = string.format("%02d:%02d:%02d", math.floor(t / 3600), math.floor(t % 3600 / 60), math.floor(t % 60)); task.wait(1)
+    end
+end)
+
+selectTab(1); setOpen(true)
+print("[CAMHUB v4] READY")
+
+env.__CAMHUB = function()
+    S.SilentAim = false; S.FpsBoost = false
+    applyFpsBoost(false)
+    for _, fn in ipairs(hookRestores) do pcall(fn) end
+    table.clear(hookRestores)
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() RunService:UnbindFromRenderStep("CamAimbotFOV") end)
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if hum and origWS[hum] then pcall(function() hum.WalkSpeed = origWS[hum] end) end
+    for pp, orig in pairs(prompts) do pcall(function() pp.HoldDuration = orig end) end
+    for _, e in pairs(esp) do pcall(destroyESP, e) end
+    for _, n in pairs(npcs) do if n.e then pcall(destroyESP, n.e) end end
+    table.clear(shotTracker)
+    pcall(function() gui:Destroy() end); pcall(function() espFolder:Destroy() end); env.__CAMHUB = nil
+end
