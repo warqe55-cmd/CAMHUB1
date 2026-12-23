@@ -1,9 +1,9 @@
 --[[
-    CAMHUB Mobile v4 - Remote Silent Aim Edition
-    Base: warz up.txt (HiddenHub UI)
-    Game: Valen (PlaceId 103885868929281)
+    CAMHUB Mobile v5.1 - Delta Mobile Fixed
     Remotes: Fire=cwjk0qywcdv5, Hit=d4yhwn31oojx
 ]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
 
 local env = (getgenv and getgenv()) or _G
 if env.__CAMHUB then pcall(env.__CAMHUB) end
@@ -20,37 +20,31 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = workspace
 
 local LP = Players.LocalPlayer
-local Camera = Workspace.CurrentCamera
-
 local HUB_NAME = "CAMHUB"
 local DISCORD_TAG = ".gg/hiddenrbx"
 local DISCORD_LINK = "https://discord.gg/hiddenrbx"
 local W, H = 700, 450
 
--- Remote names (from capture)
 local FIRE_REMOTE = "cwjk0qywcdv5"
 local HIT_REMOTE  = "d4yhwn31oojx"
 local MAX_SHOT_AGE = 3.0
 
+local function getCam() return Workspace.CurrentCamera end
+
 local S = {
-    -- Aimbot FOV
     Aimbot = false, AimbotMode = "Smooth", Priority = "FOV",
     Sticky = true, Prediction = true, PredFactor = 0.13,
     AimbotFOV = 120, AimbotSmooth = 45, MinAimDist = 12,
     SafeZoneGuard = true,
-    -- Silent Aim (remote)
     SilentAim = true, SilentHeadOnly = true,
     ShowSilentFOV = true, ShowSilentDot = true,
     SilentChance = 100,
     TeamCheck = true, WallCheck = true,
     AimNPC = false, ShowFOV = true, Part = "Head",
-    -- NEW remote options
     RewriteHit = true, RewriteAimPos = true, ForceHitFlag = false,
-    -- ESP
     ESP = false, Boxes = true, Chams = true, Names = true, Health = true, Distance = true,
     ShowTeam = false, MaxDist = 1500, Tracers = true, TracerFrom = "Bottom",
     NPC = false, NPCDist = 500, Boss = false, BossHP = 2000,
-    -- Other
     Run = false, RunMode = "WalkSpeed", RunSpeed = 32,
     FastPickup = false, Pickup1Sec = false, AutoPickup = false, PickRange = 12,
     FpsBoost = false, FpsCap = 120, QuickHide = false,
@@ -124,12 +118,17 @@ local function pressable(btn)
 end
 local function hoverBg(btn, n, h) bind(btn.MouseEnter, function() tween(btn, 0.2, { BackgroundTransparency = h }) end); bind(btn.MouseLeave, function() tween(btn, 0.2, { BackgroundTransparency = n }) end) end
 
+-- ===== GUI PARENT: ใช้ PlayerGui เป็นหลักเพื่อให้แสดงบน Delta มือถือแน่นอน =====
 local gui = new("ScreenGui", { Name = "CAMHUB_MobileUI", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 9999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
-local placed = pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
-if not placed or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
-local espFolder = new("Folder", { Name = "CAMHUB_ESP", Parent = gui.Parent })
-
-print("[CAMHUB v4] GUI parent:", gui.Parent and gui.Parent:GetFullName() or "nil")
+local pg = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 10)
+if pg then
+    gui.Parent = pg
+    print("[CAMHUB v5.1] GUI parented to PlayerGui")
+else
+    local ok = pcall(function() gui.Parent = game:GetService("CoreGui") end)
+    print("[CAMHUB v5.1] fallback CoreGui:", ok)
+end
+local espFolder = new("Folder", { Name = "CAMHUB_ESP", Parent = gui })
 
 ------------------------------------------------------------------ Game helpers
 local function getChar(p) local ch = p.Character; local hum = ch and ch:FindFirstChildOfClass("Humanoid"); if hum and hum.Health > 0 then return ch, hum end end
@@ -156,7 +155,7 @@ local function predictedPos(part, forceHead)
     local pos = forceHead and part.Position or baseAimPos(part)
     if not S.Prediction then return pos end
     local vel = part.AssemblyLinearVelocity; if not vel then return pos end
-    local camPos = Workspace.CurrentCamera and Workspace.CurrentCamera.CFrame.Position or pos
+    local cam = getCam(); local camPos = cam and cam.CFrame.Position or pos
     local lead = math.clamp((pos - camPos).Magnitude / 350, 0, 0.35) * (S.PredFactor * 10)
     return pos + vel * lead
 end
@@ -164,7 +163,8 @@ end
 local rayParams = RaycastParams.new(); rayParams.FilterType = Enum.RaycastFilterType.Exclude; rayParams.RespectCanCollide = false
 local function visible(part, ch, forceHead)
     if not S.WallCheck then return true end
-    local cam = Workspace.CurrentCamera; local ignore = { cam }
+    local cam = getCam(); if not cam then return true end
+    local ignore = { cam }
     if LP.Character then ignore[#ignore+1] = LP.Character end
     local origin, goal = cam.CFrame.Position, forceHead and part.Position or baseAimPos(part)
     for _ = 1, 8 do
@@ -177,7 +177,11 @@ local function visible(part, ch, forceHead)
     end
     return false
 end
-local function aimCenter() local cam = Workspace.CurrentCamera; return cam.ViewportSize / 2 end
+local function aimCenter()
+    local cam = getCam()
+    if not cam then return Vector2.new(400, 300) end
+    return cam.ViewportSize / 2
+end
 
 local prompts = setmetatable({}, { __mode = "k" })
 local lastFire = setmetatable({}, { __mode = "k" })
@@ -283,7 +287,7 @@ local function consider(ch, st, headOnly)
 end
 
 local function pickTarget(fovOverride, headOnly)
-    local cam = Workspace.CurrentCamera
+    local cam = getCam(); if not cam then return nil end
     local st = { cam = cam, center = aimCenter(), fov = fovOverride or S.AimbotFOV, dbg = { seen = 0, off = 0, out = 0, wall = 0, team = 0 } }
     lastDbg = st.dbg
     for _, p in ipairs(Players:GetPlayers()) do
@@ -306,13 +310,13 @@ local function targetValid(ch)
     return S.AimNPC and ch ~= LP.Character
 end
 
------------------------------------------------------------------- Remote Silent Aim (NEW)
+------------------------------------------------------------------ Remote Silent Aim (FIXED VARARG)
 local silentTargetHead = nil
 local silentActive = false
 local hookRestores = {}
 
 local fireRemote, hitRemote = nil, nil
-local shotTracker = {}  -- [shotId] = {pos = Vector3, t = os.clock()}
+local shotTracker = {}
 local hookStats = { fireHits = 0, fireMiss = 0, hitRewrites = 0 }
 
 local function findRemotes()
@@ -328,16 +332,14 @@ end
 task.spawn(function()
     for i = 1, 120 do
         if findRemotes() then
-            print("[CAMHUB v4] remotes OK: fire=" .. FIRE_REMOTE .. " hit=" .. (hitRemote and HIT_REMOTE or "nil"))
+            print("[CAMHUB v5.1] remotes OK: fire=" .. FIRE_REMOTE .. " hit=" .. (hitRemote and HIT_REMOTE or "nil"))
             return
         end
         task.wait(0.5)
     end
-    warn("[CAMHUB v4] remotes NOT found in 60s (need fresh dump)")
+    warn("[CAMHUB v5.1] remotes NOT found in 60s")
 end)
 
--- Fire remote rewrite (11 args):
--- (shotId, 1, origin, dir, cam1, cam2, -1, aimPos, flag, nil, ts)
 local function rewriteFire(args, n)
     if n < 8 then return false end
     if not silentTargetHead or not silentTargetHead.Parent then return false end
@@ -354,10 +356,8 @@ local function rewriteFire(args, n)
     if dir.Magnitude < 0.1 then return false end
     local unitDir = dir.Unit
 
-    -- arg[4]: aim direction
     args[4] = unitDir
 
-    -- arg[5], arg[6]: perpendicular vectors
     if n >= 6 and typeof(args[5]) == "Vector3" and typeof(args[6]) == "Vector3" then
         local worldUp = Vector3.new(0, 1, 0)
         if math.abs(unitDir.Y) > 0.99 then worldUp = Vector3.new(0, 0, 1) end
@@ -368,17 +368,14 @@ local function rewriteFire(args, n)
         args[6] = right:Cross(unitDir).Unit
     end
 
-    -- arg[8]: aim position
     if S.RewriteAimPos and n >= 8 and typeof(args[8]) == "Vector3" then
         args[8] = targetPos
     end
 
-    -- arg[9]: force hit flag (risky)
     if S.ForceHitFlag and n >= 9 then
         args[9] = true
     end
 
-    -- Track shotId for hit rewrite
     local shotId = args[1]
     if shotId ~= nil then
         shotTracker[shotId] = { pos = targetPos, t = os.clock() }
@@ -386,7 +383,6 @@ local function rewriteFire(args, n)
     return true
 end
 
--- Hit remote rewrite (3 args): (shotId, nil, hitPos)
 local function rewriteHit(args, n)
     if n < 3 then return false end
     if typeof(args[3]) ~= "Vector3" then return false end
@@ -400,7 +396,7 @@ end
 
 local function setupSilentHooks()
     if not hookmetamethod or not getnamecallmethod then
-        warn("[CAMHUB v4] hookmetamethod unavailable"); return
+        warn("[CAMHUB v5.1] hookmetamethod unavailable"); return
     end
     local ok = pcall(function()
         local oldNamecall
@@ -410,31 +406,31 @@ local function setupSilentHooks()
                 local isCaller = false
                 if checkcaller then local okc, r = pcall(checkcaller); isCaller = okc and r end
                 if not isCaller and S.SilentAim then
+                    local n = select("#", ...)
+                    local args = { ... }
+
                     if fireRemote and self == fireRemote then
                         local ok2, res = pcall(function()
-                            local n = select("#", ...)
-                            local args = { ... }
-                            if rewriteFire(args, n) then
+                            local changed = rewriteFire(args, n)
+                            if changed then
                                 hookStats.fireHits = hookStats.fireHits + 1
-                                return oldNamecall(self, table.unpack(args, 1, n))
+                            else
+                                hookStats.fireMiss = hookStats.fireMiss + 1
                             end
-                            hookStats.fireMiss = hookStats.fireMiss + 1
-                            return oldNamecall(self, ...)
+                            return oldNamecall(self, table.unpack(args, 1, n))
                         end)
                         if ok2 then return res end
-                        return oldNamecall(self, ...)
+                        return oldNamecall(self, table.unpack(args, 1, n))
+
                     elseif S.RewriteHit and hitRemote and self == hitRemote then
                         local ok2, res = pcall(function()
-                            local n = select("#", ...)
-                            local args = { ... }
                             if rewriteHit(args, n) then
                                 hookStats.hitRewrites = hookStats.hitRewrites + 1
-                                return oldNamecall(self, table.unpack(args, 1, n))
                             end
-                            return oldNamecall(self, ...)
+                            return oldNamecall(self, table.unpack(args, 1, n))
                         end)
                         if ok2 then return res end
-                        return oldNamecall(self, ...)
+                        return oldNamecall(self, table.unpack(args, 1, n))
                     end
                 end
             end
@@ -442,8 +438,8 @@ local function setupSilentHooks()
         end)
         hookRestores[#hookRestores+1] = function() pcall(hookmetamethod, game, "__namecall", oldNamecall) end
     end)
-    if ok then print("[CAMHUB v4] remote hook installed")
-    else warn("[CAMHUB v4] hook failed") end
+    if ok then print("[CAMHUB v5.1] remote hook installed")
+    else warn("[CAMHUB v5.1] hook failed") end
 end
 setupSilentHooks()
 
@@ -465,7 +461,7 @@ local smoothPos, smoothFor = nil, nil
 local cleanupTimer = 0
 
 RunService:BindToRenderStep("CamAimbotFOV", Enum.RenderPriority.Camera.Value + 1, function(dt)
-    local cam = Workspace.CurrentCamera; if not cam then return end
+    local cam = getCam(); if not cam then return end
     local now = os.clock()
 
     if S.QuickHide then
@@ -514,7 +510,6 @@ RunService:BindToRenderStep("CamAimbotFOV", Enum.RenderPriority.Camera.Value + 1
         silentDot.Visible = false; silentLine.Visible = false
     end
 
-    -- Cleanup old shot tracker entries
     if now - cleanupTimer >= 1.0 then
         cleanupTimer = now
         for id, rec in pairs(shotTracker) do
@@ -624,7 +619,7 @@ local function drawESP(e, cam, ch, hum, hrp, col, dist, txt, chams, tracer)
 end
 
 bind(RunService.RenderStepped, function()
-    local cam = Workspace.CurrentCamera; if not cam then return end
+    local cam = getCam(); if not cam then return end
     if S.QuickHide then
         for _, e in pairs(esp) do hideESP(e) end
         for _, n in pairs(npcs) do if n.e then hideESP(n.e) end end
@@ -713,7 +708,7 @@ local holder = new("Frame", { Parent = gui, AnchorPoint = Vector2.new(0.5,0.5), 
 local fit = new("UIScale", { Parent = holder })
 local wrap = new("Frame", { Parent = holder, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false })
 local anim = new("UIScale", { Parent = wrap, Scale = 0.88 })
-local main = new("CanvasGroup", { Parent = wrap, Size = UDim2.fromScale(1,1), BackgroundColor3 = C.Main, BorderSizePixel = 0, GroupTransparency = 1 }); corner(main, 14)
+local main = new("Frame", { Parent = wrap, Size = UDim2.fromScale(1,1), BackgroundColor3 = C.Main, BackgroundTransparency = 0, BorderSizePixel = 0 }); corner(main, 14)
 local border = new("Frame", { Parent = wrap, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, ZIndex = 5 }); corner(border, 14)
 local borderStroke = stroke(border, C.Stroke, 1.2, 1)
 
@@ -775,11 +770,11 @@ end
 local tabs = { { "home", "หน้าหลัก" }, { "code", "Aimbot FOV" }, { "pin", "ESP" }, { "user", "วิ่ง" }, { "star", "เก็บของ" }, { "gear", "ตั้งค่า" } }
 local pages = {}
 local function makeScrollPage()
-    local cg = new("CanvasGroup", { Parent = content, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false, GroupTransparency = 1 })
-    local sf = new("ScrollingFrame", { Parent = cg, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.Moon2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y })
+    local pgFrame = new("Frame", { Parent = content, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Visible = false })
+    local sf = new("ScrollingFrame", { Parent = pgFrame, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.Moon2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y })
     new("UIListLayout", { Parent = sf, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
     new("UIPadding", { Parent = sf, PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 10) })
-    return cg, sf
+    return pgFrame, sf
 end
 
 -- Page 1: Home
@@ -878,7 +873,7 @@ local function addCycle(sf, text, key, options)
     bind(b.Activated, function() local idx = table.find(options, S[key]) or 0; S[key] = options[idx % #options + 1]; b.Text = lbl(S[key]) .. " ›" end)
 end
 
--- Page 2: Aimbot + Remote Silent Aim
+-- Page 2
 local aimPage, aimScroll = makeScrollPage(); pages[2] = aimPage
 addHeader(aimScroll, "Aimbot FOV & Remote Silent Aim", "เล็งอัตโนมัติ + เบี่ยงทิศกระสุนผ่าน remote hook")
 local stRow = addRow(aimScroll, 38)
@@ -910,19 +905,19 @@ addToggle(aimScroll, "เล็ง NPC / ซอมบี้", "AimNPC")
 addToggle(aimScroll, "เช็กทีม", "TeamCheck")
 addToggle(aimScroll, "เช็กกำแพง", "WallCheck")
 
--- Page 3: ESP
+-- Page 3
 local espPage, espScroll = makeScrollPage(); pages[3] = espPage
 addHeader(espScroll, "ESP มองทะลุ", "ผู้เล่น บอส และ NPC")
 addSection(espScroll, "เป้าหมาย"); addToggle(espScroll, "ESP ผู้เล่น", "ESP"); addToggle(espScroll, "ESP บอส", "Boss"); addToggle(espScroll, "ESP ซอมบี้ / NPC", "NPC")
 addSection(espScroll, "การแสดงผล"); addToggle(espScroll, "กรอบ", "Boxes"); addToggle(espScroll, "เส้นนำทาง", "Tracers"); addCycle(espScroll, "จุดเริ่มเส้น", "TracerFrom", { "Bottom", "Center", "Top" }); addToggle(espScroll, "เรืองแสงตัว (Highlight)", "Chams"); addToggle(espScroll, "ชื่อ", "Names"); addToggle(espScroll, "แถบเลือด", "Health"); addToggle(espScroll, "ระยะทาง", "Distance"); addToggle(espScroll, "แสดงเพื่อนร่วมทีม", "ShowTeam")
 addSection(espScroll, "ระยะตรวจจับ"); addSlider(espScroll, "ระยะผู้เล่นสูงสุด", "MaxDist", 200, 3000, 50, " ม."); addSlider(espScroll, "ระยะ NPC สูงสุด", "NPCDist", 100, 2000, 50, " ม."); addSlider(espScroll, "บอสเมื่อเลือด ≥", "BossHP", 200, 50000, 100, "")
 
--- Page 4: Movement
+-- Page 4
 local movePage, moveScroll = makeScrollPage(); pages[4] = movePage
 addHeader(moveScroll, "การเคลื่อนที่", "ปรับความเร็ว WalkSpeed และ CFrame")
 addToggle(moveScroll, "เปิดวิ่งเร็ว", "Run"); addCycle(moveScroll, "โหมดวิ่ง", "RunMode", { "WalkSpeed", "CFrame" }); addSlider(moveScroll, "ความเร็ว", "RunSpeed", 16, 150, 1, "")
 
--- Page 5: Pickup
+-- Page 5
 local lootPage, lootScroll = makeScrollPage(); pages[5] = lootPage
 addHeader(lootScroll, "เก็บของ", "ตัวช่วย ProximityPrompt")
 addToggle(lootScroll, "เก็บทันที (0 วิ)", "FastPickup", function(on)
@@ -934,7 +929,7 @@ end)
 addToggle(lootScroll, "เก็บของใกล้ตัวอัตโนมัติ", "AutoPickup")
 addSlider(lootScroll, "ระยะเก็บของ", "PickRange", 5, 30, 1, " ม.")
 
--- Page 6: Settings
+-- Page 6
 local setPage, setScroll = makeScrollPage(); pages[6] = setPage
 addHeader(setScroll, "ตั้งค่า", "บูส FPS ซ่อน UI ด่วน ถอดสคริปต์ และคืนค่าเดิม")
 addSection(setScroll, "บูส FPS")
@@ -961,8 +956,13 @@ local function selectTab(i)
     tween(indicator, 0.4, { Position = UDim2.fromOffset(5, y) }); tween(accent, 0.4, { Position = UDim2.fromOffset(0, y + 12) })
     for j, list in ipairs(iconSets) do paint(list, j == i and C.IconOn or C.Icon) end
     local old = pages[current]; current = i
-    if old then local tw = tween(old, 0.2, { GroupTransparency = 1, Position = UDim2.fromOffset(0, -8) }); tw.Completed:Connect(function() if pages[current] ~= old then old.Visible = false end end) end
-    local p = pages[i]; p.Visible = true; p.GroupTransparency = 1; p.Position = UDim2.fromOffset(0, 12); tween(p, 0.45, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) })
+    if old then old.Visible = false end
+    local p = pages[i]
+    if p then
+        p.Visible = true
+        p.Position = UDim2.fromOffset(0, 10)
+        tween(p, 0.25, { Position = UDim2.fromOffset(0, 0) })
+    end
 end
 for i, t in ipairs(tabs) do
     local b = new("TextButton", { Parent = side, Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 6 + (i - 1) * 44), Size = UDim2.fromOffset(40, 40), ZIndex = 2 })
@@ -977,15 +977,19 @@ end
 local opened, collapsed = false, false
 local function setOpen(state)
     opened = state
-    if state then wrap.Visible = true; tween(anim, 0.5, { Scale = 1 }, Enum.EasingStyle.Back); tween(main, 0.35, { GroupTransparency = 0 }); tween(borderStroke, 0.35, { Transparency = 0 })
-    else tween(anim, 0.3, { Scale = 0.88 }, Enum.EasingStyle.Back, Enum.EasingDirection.In); tween(main, 0.28, { GroupTransparency = 1 }); tween(borderStroke, 0.28, { Transparency = 1 }); task.delay(0.3, function() if not opened then wrap.Visible = false end end) end
+    if state then
+        wrap.Visible = true
+        tween(anim, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+    else
+        tween(anim, 0.25, { Scale = 0.88 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+        task.delay(0.3, function() if not opened then wrap.Visible = false end end)
+    end
 end
 bind(closeBtn.MouseButton1Click, function() setOpen(false) end)
 bind(minBtn.MouseButton1Click, function() collapsed = not collapsed; local sz = collapsed and UDim2.new(1, 0, 0, 52) or UDim2.fromScale(1, 1); tween(main, 0.45, { Size = sz }); tween(border, 0.45, { Size = sz }) end)
 bind(joinBtn.MouseButton1Click, function() copy(string.format('game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s", game:GetService("Players").LocalPlayer)', game.PlaceId, game.JobId), "คัดลอกสคริปต์เข้าห้องแล้ว!") end)
 bind(discordBtn.MouseButton1Click, function() copy(DISCORD_LINK, "คัดลอกลิงก์ดิสคอร์ดแล้ว!") end)
 
--- Floating moon button
 local toggle = new("TextButton", { Parent = gui, Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 50, 0.5, 0), Size = UDim2.fromOffset(54, 54), BackgroundColor3 = C.Main, ZIndex = 20 }); corner(toggle, "full"); stroke(toggle, C.Moon2, 1.5, 0.45)
 local toggleScale = new("UIScale", { Parent = toggle })
 local toggleMoon = moon(toggle, 28, C.Main); toggleMoon.AnchorPoint = Vector2.new(0.5, 0.5); toggleMoon.Position = UDim2.fromScale(0.5, 0.5); toggleMoon.ZIndex = 21
@@ -1005,15 +1009,20 @@ bind(UserInputService.InputEnded, function(input)
     if dragInput and isEnd(input, dragInput) then dragInput = nil end
 end)
 
-local function updateFit() local vp = Camera.ViewportSize; fit.Scale = math.clamp(math.min((vp.X - 90) / W, (vp.Y - 24) / H), 0.38, 1) end
-updateFit(); bind(Camera:GetPropertyChangedSignal("ViewportSize"), updateFit)
+local function updateFit()
+    local cam = getCam()
+    local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+    fit.Scale = math.clamp(math.min((vp.X - 90) / W, (vp.Y - 24) / H), 0.38, 1)
+end
+updateFit()
+bind(UserInputService:GetPropertyChangedSignal("ViewportSize"), updateFit)
 
 task.spawn(function() local ok, img = pcall(function() return Players:GetUserThumbnailAsync(LP.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150) end); if ok then pfp.Image = img; sideAvatar.Image = img end end)
 task.spawn(function() local ok, region = pcall(function() return LocalizationService:GetCountryRegionForPlayerAsync(LP) end); regionV.Text = ok and region or "ไม่ทราบ" end)
 
 local function countText(n, cap) return n == 0 and "ไม่มีเพื่อน" or (n .. (cap and " คนทั้งหมด" or " คน")) end
 local function refreshFriends()
-    local all = 0; pcall(function() local pages = Players:GetFriendsAsync(LP.UserId); while true do all += #pages:GetCurrentPage(); if pages.IsFinished then break end; pages:AdvanceToNextPageAsync() end end)
+    local all = 0; pcall(function() local pages2 = Players:GetFriendsAsync(LP.UserId); while true do all += #pages2:GetCurrentPage(); if pages2.IsFinished then break end; pages2:AdvanceToNextPageAsync() end end)
     local online = 0; pcall(function() online = #LP:GetFriendsOnline(200) end)
     local here = 0; for _, p in ipairs(Players:GetPlayers()) do if p ~= LP then local ok, f = pcall(LP.IsFriendsWith, LP, p.UserId); if ok and f then here += 1 end end end
     inServerV.Text = countText(here); onlineV.Text = countText(online); offlineV.Text = countText(math.max(all - online, 0)); allV.Text = countText(all, true)
@@ -1034,7 +1043,7 @@ task.spawn(function()
 end)
 
 selectTab(1); setOpen(true)
-print("[CAMHUB v4] READY")
+print("[CAMHUB v5.1] READY")
 
 env.__CAMHUB = function()
     S.SilentAim = false; S.FpsBoost = false
